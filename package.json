@@ -1,0 +1,11 @@
+{
+  "name": "desafio-junior-member-hub",
+  "private": true,
+  "packageManager": "pnpm@10.20.0",
+  "scripts": {
+    "install:all": "pnpm --dir apps/api install && pnpm --dir apps/web install",
+    "dev:api": "pnpm --dir apps/api run start:dev",
+    "dev:web": "pnpm --dir apps/web run dev",
+    "test:api": "pnpm --dir apps/api run test"
+  }
+}
