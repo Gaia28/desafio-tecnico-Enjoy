@@ -4,6 +4,7 @@ import Link from "next/link";
 import { formatEventDate, formatWaitlistCount } from "@/lib/format";
 import { useEvent } from "../hooks/use-event";
 import { CityBadge } from "./city-badge";
+import { MyReservation } from "./my-reservation";
 import { ReservationForm } from "./reservation-form";
 
 export function EventDetail({ eventId }: { eventId: string }) {
@@ -40,7 +41,10 @@ export function EventDetail({ eventId }: { eventId: string }) {
             </p>
           </section>
 
-          <ReservationForm event={event} onReserved={refresh} />
+          <div className="flex flex-col gap-6">
+            <ReservationForm event={event} onReserved={refresh} />
+            <MyReservation eventId={event.id} onChanged={refresh} />
+          </div>
         </div>
       )}
     </div>
