@@ -5,7 +5,11 @@ import { CustomHttpException } from '@/infra/http/exception/custom-http.exceptio
 import { ZodValidationPipe } from '@/infra/http/pipes/zod-validation.pipe'
 
 const getReservationStatusQuerySchema = z.object({
-  email: z.string().trim().email('E-mail inválido'),
+  email: z
+    .string()
+    .trim()
+    .max(254, 'O e-mail pode ter no máximo 254 caracteres')
+    .email('E-mail inválido'),
 })
 
 type GetReservationStatusQuery = z.infer<

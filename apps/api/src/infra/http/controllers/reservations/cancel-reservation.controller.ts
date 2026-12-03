@@ -6,7 +6,11 @@ import { ZodValidationPipe } from '@/infra/http/pipes/zod-validation.pipe'
 import { ReservationPresenter } from '@/infra/http/presenters/reservation-presenter'
 
 const cancelReservationBodySchema = z.object({
-  memberEmail: z.string().trim().email('E-mail inválido'),
+  memberEmail: z
+    .string()
+    .trim()
+    .max(254, 'O e-mail pode ter no máximo 254 caracteres')
+    .email('E-mail inválido'),
 })
 
 type CancelReservationBody = z.infer<typeof cancelReservationBodySchema>

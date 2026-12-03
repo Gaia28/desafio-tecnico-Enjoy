@@ -6,8 +6,16 @@ import { ZodValidationPipe } from '@/infra/http/pipes/zod-validation.pipe'
 import { ReservationPresenter } from '@/infra/http/presenters/reservation-presenter'
 
 const createReservationBodySchema = z.object({
-  memberName: z.string().trim().min(2, 'Informe seu nome'),
-  memberEmail: z.string().trim().email('E-mail inválido'),
+  memberName: z
+    .string()
+    .trim()
+    .min(2, 'Informe seu nome')
+    .max(100, 'O nome pode ter no máximo 100 caracteres'),
+  memberEmail: z
+    .string()
+    .trim()
+    .max(254, 'O e-mail pode ter no máximo 254 caracteres')
+    .email('E-mail inválido'),
 })
 
 type CreateReservationBody = z.infer<typeof createReservationBodySchema>
