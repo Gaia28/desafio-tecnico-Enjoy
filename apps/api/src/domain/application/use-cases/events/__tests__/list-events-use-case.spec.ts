@@ -3,7 +3,10 @@ import { ListEventsUseCase } from '../list-events-use-case'
 import { InMemoryEventsRepository } from '@/infra/database/in-memory/in-memory-events-repository'
 import { InMemoryReservationsRepository } from '@/infra/database/in-memory/in-memory-reservations-repository'
 import { Event } from '@/domain/enterprise/entities/event'
-import { Reservation } from '@/domain/enterprise/entities/reservation'
+import {
+  Reservation,
+  ReservationStatus,
+} from '@/domain/enterprise/entities/reservation'
 import { UniqueEntityID } from '@/core/entities/unique-entity-id'
 
 let eventsRepository: InMemoryEventsRepository
@@ -76,6 +79,45 @@ describe('ListEventsUseCase', () => {
         ({ event }) => event.id.toString() === 'event-1',
       )
       expect(imersao?.reservedCount).toBe(1)
+    }
+  })
+
+  it('conta como vaga ocupada só as confirmadas e devolve o tamanho da fila', async () => {
+    const statuses: ReservationStatus[] = [
+      'confirmed',
+      'confirmed',
+      'waitlisted',
+      'waitlisted',
+      'waitlisted',
+      'cancelled',
+    ]
+
+    reservationsRepository.items.push(
+      ...statuses.map((status, index) =>
+        Reservation.create({
+          eventId: 'event-1',
+          memberName: `Membro ${index + 1}`,
+          memberEmail: `membro${index + 1}@exemplo.com`,
+          status,
+        }),
+      ),
+    )
+
+    const result = await sut.execute({})
+
+    expect(result.isRight()).toBe(true)
+    if (result.isRight()) {
+      const imersao = result.value.events.find(
+        ({ event }) => event.id.toString() === 'event-1',
+      )
+      const networking = result.value.events.find(
+        ({ event }) => event.id.toString() === 'event-2',
+      )
+
+      expect(imersao?.reservedCount).toBe(2)
+      expect(imersao?.waitlistCount).toBe(3)
+      expect(networking?.reservedCount).toBe(0)
+      expect(networking?.waitlistCount).toBe(0)
     }
   })
 })
