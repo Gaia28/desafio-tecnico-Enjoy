@@ -40,14 +40,14 @@ type ReservationStatus = 'confirmed' | 'waitlisted' | 'cancelled'
 ```
 
 - Reserva e lugar na fila são o **mesmo registro**, em estados diferentes. Não
-  existe uma entidade separada para a fila (comparação na seção 5).
+  existe uma entidade separada para a fila.
 - **Registro ativo** = `confirmed` ou `waitlisted`. Um e-mail tem no máximo um
   registro ativo por evento.
 - No `Reservation.create`, `status` é opcional e o padrão é `confirmed`. Esse
   era o comportamento implícito até agora: toda reserva era confirmada. Assim o
   seed e os testes existentes continuam válidos.
-- `createdAt` (já existia) define a ordem de chegada na fila.
-- `Event` não muda: a capacidade continua nele, e as contagens são calculadas.
+- `createdAt` define a ordem de chegada na fila.
+- `Event` contém a capacidade e o cálculo das contagens de vagas.
 
 **Estados e transições**
 
@@ -63,8 +63,7 @@ type ReservationStatus = 'confirmed' | 'waitlisted' | 'cancelled'
 ```
 
 - `cancelled` é final. Reservar de novo cria um registro novo.
-- As transições ficam em métodos da entidade, `cancel()` e `confirm()`. É regra
-  de estado do domínio, não validação de entrada (que continua no controller).
+- As transições ficam em métodos da entidade, `cancel()` e `confirm()`. 
 
 **O que é calculado, e não guardado**
 
@@ -82,8 +81,8 @@ preciso renumerar a fila inteira, com risco de ficar inconsistente.
 
 | Método | Situação | Para quê |
 | --- | --- | --- |
-| `countByEventIdAndStatus(eventId, status)` | Substitui `countByEventId` | Contar confirmadas (vagas) e a fila |
-| `findActiveByEventIdAndEmail(eventId, email)` | Substitui `findByEventIdAndEmail` | Duplicidade, cancelar, sair da fila e consultar. Ignora `cancelled` |
+| `countByEventIdAndStatus(eventId, status)` | Substitui `countByEventId` | Contar vagas confirmadas e a fila |
+| `findActiveByEventIdAndEmail(eventId, email)` | Substitui `findByEventIdAndEmail` | Duplicidade, cancelar, sair da fila e consultar. Ignora status `cancelled` |
 | `findWaitlistedByEventId(eventId)` | Novo | Fila ordenada por `createdAt`: o primeiro é o próximo a ser promovido, e a posição vem do índice |
 | `save(reservation)` | Novo | Persistir a mudança de status. Em memória é o mesmo objeto, mas com um banco real o contrato precisa existir |
 | `create(reservation)` | Sem mudança | — |
@@ -94,8 +93,8 @@ preciso renumerar a fila inteira, com risco de ficar inconsistente.
 | --- | --- |
 | `CreateReservationUseCase` | Alterado: lotado vira `waitlisted` em vez de erro |
 | `CancelReservationUseCase` | Novo: cancela e promove a fila |
-| `LeaveWaitlistUseCase` | Novo |
-| `GetReservationStatusUseCase` | Novo |
+| `LeaveWaitlistUseCase` | Novo | garante que o membro possa sair da fila e liberar a posição
+| `GetReservationStatusUseCase` | Novo | retorna o status da reserva do membro
 | `GetEventUseCase` / `ListEventsUseCase` | Alterados: contam só confirmadas e devolvem `waitlistCount` |
 
 A promoção fica dentro do `CancelReservationUseCase`, num método privado, porque
@@ -150,8 +149,6 @@ de cada endpoint estão na seção 4.
   membro.
 - **Consulta com e-mail na URL.** Sem login, o e-mail não é um segredo. Fica
   registrado como limitação: o certo seria autenticação.
-- Os `POST` novos usam `@HttpCode(200)`, porque não criam um recurso (o padrão
-  do Nest para `POST` é 201).
 
 ## 4. Regras e casos de borda
 
@@ -228,22 +225,141 @@ Dados de entrada inválidos (e-mail mal formatado, nome curto) são barrados com
 <!-- Pelo menos uma decisão em que você pesou duas opções:
      o que considerou, o que escolheu e por quê. -->
 
+**Fila dentro da `Reservation` × entidade `WaitlistEntry` separada**
+
+| | `status` na `Reservation` | Entidade `WaitlistEntry` |
+| --- | --- | --- |
+| Duplicidade (regra "reserva **ou** fila") | Uma busca por registro ativo | Checar em dois repositórios |
+| Promoção | Trocar um campo (`waitlisted` → `confirmed`) | Apagar de um lado e criar do outro |
+| Dados | Sem repetição | Repete nome, e-mail e evento |
+| Fila explícita no modelo | Não, é um estado | Sim |
+
+Escolhi o `status` porque hoje fila e reserva têm exatamente os mesmos dados.
+A entidade separada passaria a valer a pena se a fila ganhasse dados próprios
+(prioridade, prazo para aceitar a vaga).
+
+**Cancelamento soft (escolhido) × apagar o registro**
+
+- Soft guarda o histórico (quem desistiu e quando) e trata a reserva como algo
+  com ciclo de vida.
+- Custo: toda busca por e-mail precisa ignorar os `cancelled`, senão quem
+  cancelou nunca mais reservaria. Por isso o repositório tem
+  `findActiveByEventIdAndEmail`.
+
+**Posição calculada (escolhida) × posição guardada**
+
+- Guardada, cada saída ou promoção obrigaria a renumerar a fila inteira, com
+  risco de ficar inconsistente.
+- Calculada, custa uma consulta a cada leitura. Num banco, isso se resolve com
+  um `COUNT` indexado
+
 ## 6. O caminho que segui
 
 <!-- Em que ordem você fez as coisas, onde travou e como resolveu,
      o que mudou em relação ao plano inicial. -->
 
+1. **Análise do Repositório** Utilizei Inteligência artificial para me ajudar a analisar o repositório, arquitetura e padrões no projeto.
+2. **Análise e correção de problemas encontrados** Após a análise do repositório, foram encontrados alguns problemas sendo o principal teReservationUseCase. O problema encontrado permitia que a api aceitasse N+1 incrições no evento.23
+3. **Base do domínio sem mudar comportamento:** `status` na entidade e o
+   repositório novo. Como toda reserva já era confirmada, a suíte antiga passou
+   sem alteração, e isso provou que a base não quebrou nada.
+4. **`waitlistCount` nos eventos**, num passo próprio, por mudar a resposta da
+   API.
+5. **Um caso de uso por vez, com testes:** reservar com fila → cancelar com
+   promoção → sair da fila → consultar a situação. Depois de cada um, testei
+   na API rodando com `curl`.
+6. **Front:** criação do formulário com
+   fila, e o card de consulta/cancelamento.
+
+**Onde travei e como resolvi**
+
+- **O teste "409 quando lotado" quebrou ao implementar a fila.** Era esperado:
+  ele garantia o comportamento que a feature troca. Reescrevi o teste para a
+  regra nova em vez de apagá-lo.
+- **Ordem cancelar → contar vagas.** Se a contagem viesse antes de gravar o
+  cancelamento, ninguém seria promovido. Para garantir que o teste protege
+  isso, inverti a ordem no código de propósito: o teste falhou. Depois
+  restaurei a ordem.
+- **Dados sumindo nos testes manuais.** Com `start:dev`, a API reinicia ao
+  salvar código e os dados em memória voltam ao seed. Passei a montar o
+  cenário de novo a cada teste.
+
+**O que mudou em relação ao plano**
+
+- O problema #4 (mensagem antiga de sucesso) ia ser corrigido junto com a
+  reescrita do formulário. Fiz num commit próprio, antes, pelo mesmo motivo do
+  off-by-one.
+- Quando a posição passou a ser usada em dois casos de uso (reservar e
+  consultar), extraí a regra para `getWaitlistPosition`, para existir uma
+  definição só.
+- No front: o texto da posição ficou neutro ("Você entrou na lista de espera,
+  na posição 3"), e não "Você é o 3º", que assume o gênero de quem lê. Também
+  entrou uma confirmação (`window.confirm`) antes de cancelar.
+
 ## 7. Como testei
 
 <!-- Quais testes escreveu e o que cada um garante. Testes manuais também contam. -->
+
+**Testes automatizados (API):** 54 testes, todos de caso de uso ou de domínio,
+com o repositório em memória (padrão do projeto, sem mock).
+
+| Arquivo | Testes | O que garante |
+| --- | --- | --- |
+| `entity.spec.ts` | 3 | `equals` compara o valor do id, não a instância |
+| `reservation.spec.ts` | 8 | Status padrão `confirmed`, `isActive`, transições válidas e inválidas |
+| `in-memory-reservations-repository.spec.ts` | 7 | Contagem por status, registro ativo ignora cancelado, fila por `createdAt` (empate mantém a ordem de inserção), `save` |
+| `list-events` / `get-event` | 4 / 2 | Vagas contam só confirmadas, `waitlistCount`, 404 |
+| `create-reservation` | 11 | Última vaga confirma, lotado vai para a fila com posição, ordem de chegada, duplicidade com mensagem certa, cancelado reserva de novo e vai para o fim da fila |
+| `cancel-reservation` | 8 | Promove o primeiro por `createdAt`, não tira da fila quem só está na fila, 404s, e-mail normalizado, outro evento intacto |
+| `leave-waitlist` | 5 | Sai sem promover, não cancela quem está confirmado, os de trás sobem |
+| `get-reservation-status` | 6 | `confirmed`, `waitlisted` com posição, `none` sem erro, a posição sobe |
+
+**Testes manuais da API (`curl`, com a API rodando):** o fluxo completo no
+Workshop (lotado no seed). Bia e Caio entram na fila (posições 1 e 2), um
+membro confirmado cancela, Bia é promovida, Caio sobe para 1º, e quem cancelou
+passa a ver `none`.
+
+**Front:** o projeto web não tem testes configurados. Verifiquei com
+`typecheck` e com um roteiro manual no navegador: entrar na fila, consultar,
+cancelar com promoção e sair da fila. [Completar depois do teste no navegador.]
 
 ## 8. Outras mudanças no código existente
 
 <!-- Se mexeu em algo fora da feature, explique o quê e por quê. -->
 
+- **Off-by-one na lotação** (`create-reservation-use-case.ts`): `>` virou `>=`.
+  O evento aceitava uma reserva a mais que a capacidade.
+- **Data um dia antes** (`web/lib/format.ts`): `timeZone: 'UTC'`. No Brasil, o
+  evento de sábado aparecia como sexta.
+- **`Entity.equals` comparava referência** (`core/entities/entity.ts`): passou
+  a usar `UniqueEntityID.equals`. O `save` do repositório em memória depende
+  dele.
+- **Mensagem de sucesso antiga junto com um erro novo**
+  (`reservation-form.tsx`): o resultado anterior agora é limpo a cada envio.
+- **Campos de texto sem limite de tamanho** (schemas Zod dos controllers):
+  nome com no máximo 100 caracteres e e-mail com no máximo 254. Antes, um nome
+  de 5000 caracteres era aceito.
+- **Ajustes ligados à feature:** `availableSeats` nunca fica negativo
+  (`Math.max`). O `EventPresenter` recebe as contagens num objeto com nome, e
+  não em números soltos. O repositório trocou `countByEventId` e
+  `findByEventIdAndEmail` por versões que consideram o status.
+
 ## 9. O que ficou de fora
 
 <!-- O que você faria com mais tempo. -->
+
+- **Concorrência** verificar e gravar não são atômicos
+- **Aviso por e-mail ao promovido:** 
+- **Autenticação.** O e-mail é a identidade, então qualquer pessoa pode
+  consultar ou cancelar a reserva de outra sabendo o e-mail. A consulta também
+  revela se um e-mail está inscrito. O certo seria login, ou ao menos um link
+  com token enviado por e-mail.
+- **Aceitar a vaga.** Hoje o promovido é confirmado automaticamente, mesmo sem
+  saber.
+- **Eventos que já aconteceram:** ainda dá para entrar na fila ou cancelar.
+- **Testes do front e testes HTTP** com Testing Library e supertest. Hoje
+  os controllers e a validação do Zod só foram testados à mão.
+- **Desempenho com banco:**
 
 ## 10. Perguntas
 
@@ -251,6 +367,63 @@ Dados de entrada inválidos (e-mail mal formatado, nome curto) são barrados com
 Num ambiente real, com banco de dados e duas instâncias da API, o que pode dar
 errado na promoção automática da fila? Como você evitaria?
 
-**b)** A Enjoy quer avisar por e-mail o membro que saiu da fila e ganhou a vaga.
-Como você faria isso sem deixar o cancelamento lento, e sem que uma falha no
-envio do e-mail desfaça o cancelamento?
+**O que pode dar errado.** Cancelar e promover são várias leituras e gravações
+em sequência (contar vagas, buscar a fila, confirmar o primeiro). Com duas
+instâncias, duas operações do mesmo evento podem ler o mesmo estado ao mesmo
+tempo:
+
+- Dois cancelamentos simultâneos leem o mesmo "primeiro da fila" e os dois o
+  promovem. Uma das vagas fica vazia, com gente esperando.
+- Uma reserva nova e uma promoção veem a mesma vaga livre e as duas a ocupam:
+  o evento passa da capacidade.
+- O mesmo vale para o mesmo e-mail reservando duas vezes ao mesmo tempo.
+
+**Como eu evitaria.**
+
+1. **Transação com trava no evento.** Cada operação que mexe nas vagas
+   (reservar, cancelar + promover, sair da fila) roda numa transação que começa
+   com `SELECT ... FROM events WHERE id = ? FOR UPDATE`. As operações do mesmo
+   evento passam a acontecer uma de cada vez, e eventos diferentes continuam em
+   paralelo. É a solução principal.
+2. **Atualização condicional como segunda proteção:**
+   `UPDATE reservations SET status = 'confirmed' WHERE id = ? AND status = 'waitlisted'`.
+   Se nenhuma linha mudar, outra operação já promoveu essa pessoa.
+3. **Restrição no banco para duplicidade:** um índice único parcial em
+   `(event_id, member_email)` só para os status ativos. Mesmo com uma corrida,
+   o banco recusa o segundo registro.
+
+**b)** A Enjoy quer avisar por e-mail o membro que saiu da fila e ganhou a
+vaga. Como você faria isso sem deixar o cancelamento lento, e sem que uma
+falha no envio do e-mail desfaça o cancelamento?
+
+**Enviar o e-mail depois de gravar a promoção, sem esperar o envio terminar.**
+
+1. **Um serviço de e-mail como contrato do domínio**, igual aos repositórios:
+   uma classe abstrata `NotificationService` com
+   `notifyPromotion(reservation)`. A implementação de verdade (SMTP, Resend,
+   SES) fica na camada de infra. Nos testes, uma versão em memória só guarda
+   quem seria avisado.
+2. **No `CancelReservationUseCase`**, o `promoteWaitlist` chama o aviso para
+   cada pessoa promovida, **depois** do `save`. Assim só é avisado quem já foi
+   promovido de fato.
+3. **O envio não é aguardado** (sem `await`) e fica dentro de um
+   `try/catch`. O cancelamento responde na hora, e se o envio falhar, o erro
+   só é registrado em log.
+
+Isso atende às duas exigências:
+
+- **O cancelamento não fica lento**, porque a resposta não espera o e-mail.
+- **Uma falha no e-mail não desfaz o cancelamento**, porque o cancelamento e a
+  promoção já foram gravados antes, e o erro do envio é capturado.
+
+**Limitações, e o que eu faria com mais tempo:**
+
+
+- **Validação de quem é a pessoa.** Hoje basta saber o e-mail de alguém para
+  cancelar a reserva dela. Com mais tempo: **login**, ou um **link com token**
+  no próprio e-mail de aviso, para que só o dono do e-mail possa confirmar ou
+  cancelar a vaga.
+- **Concorrência.** Com duas instâncias, dois cancelamentos ao mesmo tempo
+  poderiam promover, e avisar, a mesma pessoa duas vezes. A solução é a mesma
+  da pergunta a): transação com trava no evento, e o aviso só sai depois que a
+  promoção foi gravada.
