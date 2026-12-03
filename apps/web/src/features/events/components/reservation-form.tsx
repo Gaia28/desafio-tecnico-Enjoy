@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useCreateReservation } from "../hooks/use-create-reservation";
-import type { EventItem } from "../types/event.types";
+import type { EventItem, Reservation } from "../types/event.types";
 
 interface ReservationFormProps {
   event: EventItem;
@@ -15,18 +15,18 @@ const inputClass =
 export function ReservationForm({ event, onReserved }: ReservationFormProps) {
   const [memberName, setMemberName] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
-  const [confirmedName, setConfirmedName] = useState<string | null>(null);
+  const [result, setResult] = useState<Reservation | null>(null);
   const { submit, isSubmitting, error } = useCreateReservation(event.id);
 
   const soldOut = event.availableSeats <= 0;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setConfirmedName(null);
+    setResult(null);
     const reservation = await submit({ memberName, memberEmail });
     if (!reservation) return;
 
-    setConfirmedName(reservation.memberName);
+    setResult(reservation);
     setMemberName("");
     setMemberEmail("");
     onReserved();
@@ -37,14 +37,22 @@ export function ReservationForm({ event, onReserved }: ReservationFormProps) {
       onSubmit={handleSubmit}
       className="flex h-fit flex-col gap-3 rounded-2xl border border-neutral-800 bg-neutral-900 p-5"
     >
-      <h2 className="text-lg font-semibold">Reservar vaga</h2>
+      <h2 className="text-lg font-semibold">
+        {soldOut ? "Lista de espera" : "Reservar vaga"}
+      </h2>
+
+      {soldOut && (
+        <p className="text-sm text-neutral-400">
+          Evento lotado. Se alguém cancelar, a vaga passa para o primeiro da
+          fila.
+        </p>
+      )}
 
       <input
         value={memberName}
         onChange={(e) => setMemberName(e.target.value)}
         placeholder="Seu nome"
         className={inputClass}
-        disabled={soldOut}
       />
       <input
         type="email"
@@ -52,22 +60,30 @@ export function ReservationForm({ event, onReserved }: ReservationFormProps) {
         onChange={(e) => setMemberEmail(e.target.value)}
         placeholder="Seu e-mail"
         className={inputClass}
-        disabled={soldOut}
       />
 
       {error && <p className="text-sm text-red-400">{error}</p>}
-      {confirmedName && (
+      {result?.status === "confirmed" && (
         <p className="text-sm text-emerald-400">
-          Reserva confirmada! Até lá, {confirmedName}.
+          Reserva confirmada! Até lá, {result.memberName}.
+        </p>
+      )}
+      {result?.status === "waitlisted" && (
+        <p className="text-sm text-amber-400">
+          Você entrou na lista de espera, na posição {result.position}.
         </p>
       )}
 
       <button
         type="submit"
-        disabled={soldOut || isSubmitting}
+        disabled={isSubmitting}
         className="rounded-xl bg-violet-600 px-4 py-2.5 font-medium transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
       >
-        {soldOut ? "Esgotado" : isSubmitting ? "Reservando..." : "Reservar"}
+        {isSubmitting
+          ? "Enviando..."
+          : soldOut
+            ? "Entrar na lista de espera"
+            : "Reservar"}
       </button>
     </form>
   );

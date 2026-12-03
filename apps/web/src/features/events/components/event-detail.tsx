@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { formatEventDate } from "@/lib/format";
+import { formatEventDate, formatWaitlistCount } from "@/lib/format";
 import { useEvent } from "../hooks/use-event";
 import { CityBadge } from "./city-badge";
 import { ReservationForm } from "./reservation-form";
@@ -35,6 +35,8 @@ export function EventDetail({ eventId }: { eventId: string }) {
             <p className="text-neutral-300">{event.description}</p>
             <p className="text-sm text-neutral-400">
               {event.reservedCount} de {event.capacity} vagas preenchidas
+              {event.waitlistCount > 0 &&
+                ` · ${formatWaitlistCount(event.waitlistCount)}`}
             </p>
           </section>
 
