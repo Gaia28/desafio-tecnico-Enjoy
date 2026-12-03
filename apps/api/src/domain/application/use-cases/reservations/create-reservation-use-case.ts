@@ -13,7 +13,7 @@ interface CreateReservationRequest {
 
 type CreateReservationResponse = Either<
   UseCaseError<CreateReservationRequest>,
-  { reservation: Reservation }
+  { reservation: Reservation; position: number | null }
 >
 
 @Injectable()
@@ -51,7 +51,10 @@ export class CreateReservationUseCase {
           statusCode: 409,
           errors: [
             {
-              message: 'Você já tem uma reserva neste evento',
+              message:
+                existing.status === 'waitlisted'
+                  ? 'Você já está na lista de espera deste evento'
+                  : 'Você já tem uma reserva neste evento',
               path: ['memberEmail'],
             },
           ],
@@ -65,23 +68,34 @@ export class CreateReservationUseCase {
         'confirmed',
       )
 
-    if (reservedCount >= event.capacity) {
-      return left(
-        new UseCaseError({
-          statusCode: 409,
-          errors: [{ message: 'Evento esgotado' }],
-        }),
-      )
-    }
+    const isFull = reservedCount >= event.capacity
 
     const reservation = Reservation.create({
       eventId: request.eventId,
       memberName: request.memberName.trim(),
       memberEmail,
+      status: isFull ? 'waitlisted' : 'confirmed',
     })
 
     await this.reservationsRepository.create(reservation)
 
-    return right({ reservation })
+    if (!isFull) {
+      return right({ reservation, position: null })
+    }
+
+    return right({
+      reservation,
+      position: await this.getWaitlistPosition(reservation),
+    })
+  }
+
+  // Posição = índice na fila ordenada por chegada + 1. Calculada sempre da
+  // fila atual, nunca guardada.
+  private async getWaitlistPosition(reservation: Reservation) {
+    const waitlist = await this.reservationsRepository.findWaitlistedByEventId(
+      reservation.eventId,
+    )
+
+    return waitlist.findIndex((item) => item.equals(reservation)) + 1
   }
 }

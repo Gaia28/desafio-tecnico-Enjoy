@@ -33,9 +33,11 @@ export class CreateReservationController {
       throw new CustomHttpException(result.value)
     }
 
+    const { reservation, position } = result.value
+
     return {
       success: true,
-      data: ReservationPresenter.toHTTP(result.value.reservation),
+      data: ReservationPresenter.toHTTP(reservation, position),
     }
   }
 }
