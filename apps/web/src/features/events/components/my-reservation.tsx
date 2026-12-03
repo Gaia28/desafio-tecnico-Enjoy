@@ -72,6 +72,7 @@ export function MyReservation({ eventId, onChanged }: MyReservationProps) {
         value={email}
         onChange={(e) => handleEmailChange(e.target.value)}
         placeholder="Seu e-mail"
+        maxLength={254}
         className={inputClass}
       />
 

@@ -52,6 +52,7 @@ export function ReservationForm({ event, onReserved }: ReservationFormProps) {
         value={memberName}
         onChange={(e) => setMemberName(e.target.value)}
         placeholder="Seu nome"
+        maxLength={100}
         className={inputClass}
       />
       <input
@@ -59,6 +60,7 @@ export function ReservationForm({ event, onReserved }: ReservationFormProps) {
         value={memberEmail}
         onChange={(e) => setMemberEmail(e.target.value)}
         placeholder="Seu e-mail"
+        maxLength={254}
         className={inputClass}
       />
 
