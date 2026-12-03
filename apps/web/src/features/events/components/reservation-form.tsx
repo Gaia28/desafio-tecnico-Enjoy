@@ -22,6 +22,7 @@ export function ReservationForm({ event, onReserved }: ReservationFormProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setConfirmedName(null);
     const reservation = await submit({ memberName, memberEmail });
     if (!reservation) return;
 
