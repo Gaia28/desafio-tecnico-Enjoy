@@ -62,7 +62,7 @@ export class CreateReservationUseCase {
       request.eventId,
     )
 
-    if (reservedCount > event.capacity) {
+    if (reservedCount >= event.capacity) {
       return left(
         new UseCaseError({
           statusCode: 409,
