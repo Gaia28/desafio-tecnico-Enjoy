@@ -11,7 +11,7 @@ interface ListEventsRequest {
 
 type ListEventsResponse = Either<
   UseCaseError<unknown>,
-  { events: { event: Event; reservedCount: number }[] }
+  { events: { event: Event; reservedCount: number; waitlistCount: number }[] }
 >
 
 @Injectable()
@@ -33,6 +33,11 @@ export class ListEventsUseCase {
           await this.reservationsRepository.countByEventIdAndStatus(
             event.id.toString(),
             'confirmed',
+          ),
+        waitlistCount:
+          await this.reservationsRepository.countByEventIdAndStatus(
+            event.id.toString(),
+            'waitlisted',
           ),
       })),
     )

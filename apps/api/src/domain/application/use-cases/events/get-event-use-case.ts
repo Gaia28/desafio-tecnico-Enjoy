@@ -11,7 +11,7 @@ interface GetEventRequest {
 
 type GetEventResponse = Either<
   UseCaseError<unknown>,
-  { event: Event; reservedCount: number }
+  { event: Event; reservedCount: number; waitlistCount: number }
 >
 
 @Injectable()
@@ -39,6 +39,12 @@ export class GetEventUseCase {
         'confirmed',
       )
 
-    return right({ event, reservedCount })
+    const waitlistCount =
+      await this.reservationsRepository.countByEventIdAndStatus(
+        request.eventId,
+        'waitlisted',
+      )
+
+    return right({ event, reservedCount, waitlistCount })
   }
 }

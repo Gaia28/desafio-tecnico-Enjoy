@@ -28,8 +28,8 @@ export class ListEventsController {
 
     return {
       success: true,
-      data: result.value.events.map(({ event, reservedCount }) =>
-        EventPresenter.toHTTP(event, reservedCount),
+      data: result.value.events.map(({ event, ...counts }) =>
+        EventPresenter.toHTTP(event, counts),
       ),
     }
   }

@@ -16,11 +16,11 @@ export class GetEventController {
       throw new CustomHttpException(result.value)
     }
 
-    const { event, reservedCount } = result.value
+    const { event, ...counts } = result.value
 
     return {
       success: true,
-      data: EventPresenter.toHTTP(event, reservedCount),
+      data: EventPresenter.toHTTP(event, counts),
     }
   }
 }
