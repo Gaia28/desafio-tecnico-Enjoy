@@ -16,7 +16,7 @@ export abstract class Entity<Props> {
   public equals(entity: Entity<unknown>) {
     if (entity === this) return true
 
-    if (entity.id === this._id) return true
+    if (entity.id.equals(this._id)) return true
 
     return false
   }
