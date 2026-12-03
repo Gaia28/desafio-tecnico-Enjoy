@@ -321,7 +321,7 @@ passa a ver `none`.
 
 **Front:** o projeto web não tem testes configurados. Verifiquei com
 `typecheck` e com um roteiro manual no navegador: entrar na fila, consultar,
-cancelar com promoção e sair da fila. [Completar depois do teste no navegador.]
+cancelar com promoção e sair da fila.
 
 ## 8. Outras mudanças no código existente
 
