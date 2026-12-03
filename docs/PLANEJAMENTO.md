@@ -33,13 +33,125 @@ quem desiste libera a vaga para o próximo, sem ninguém intervir.
 <!-- Entidades, campos novos e estados (ex.: os estados de uma reserva).
      Por que modelou assim? -->
 
+**Entidade `Reservation`: campo novo `status`**
+
+```ts
+type ReservationStatus = 'confirmed' | 'waitlisted' | 'cancelled'
+```
+
+- Reserva e lugar na fila são o **mesmo registro**, em estados diferentes. Não
+  existe uma entidade separada para a fila (comparação na seção 5).
+- **Registro ativo** = `confirmed` ou `waitlisted`. Um e-mail tem no máximo um
+  registro ativo por evento.
+- No `Reservation.create`, `status` é opcional e o padrão é `confirmed`. Esse
+  era o comportamento implícito até agora: toda reserva era confirmada. Assim o
+  seed e os testes existentes continuam válidos.
+- `createdAt` (já existia) define a ordem de chegada na fila.
+- `Event` não muda: a capacidade continua nele, e as contagens são calculadas.
+
+**Estados e transições**
+
+```
+              há vaga
+  (novo) ───────────────▶ confirmed ──── cancelar ────▶ cancelled
+     │                        ▲                             ▲
+     │ lotado                 │ promoção                    │
+     ▼                        │                             │
+  waitlisted ─────────────────┘                             │
+     │                                                      │
+     └──────────────────── sair da fila ────────────────────┘
+```
+
+- `cancelled` é final. Reservar de novo cria um registro novo.
+- As transições ficam em métodos da entidade, `cancel()` e `confirm()`. É regra
+  de estado do domínio, não validação de entrada (que continua no controller).
+
+**O que é calculado, e não guardado**
+
+| Dado | Como calcula |
+| --- | --- |
+| Vagas ocupadas (`reservedCount`) | Quantidade de `confirmed` do evento |
+| Vagas disponíveis | `capacity − reservedCount` |
+| Tamanho da fila (`waitlistCount`) | Quantidade de `waitlisted` do evento |
+| Posição na fila | Índice + 1 na lista de `waitlisted` ordenada por `createdAt` |
+
+A posição não é guardada porque mudaria a cada saída ou promoção, e seria
+preciso renumerar a fila inteira, com risco de ficar inconsistente.
+
+**Repositório (`ReservationsRepository`)**
+
+| Método | Situação | Para quê |
+| --- | --- | --- |
+| `countByEventIdAndStatus(eventId, status)` | Substitui `countByEventId` | Contar confirmadas (vagas) e a fila |
+| `findActiveByEventIdAndEmail(eventId, email)` | Substitui `findByEventIdAndEmail` | Duplicidade, cancelar, sair da fila e consultar. Ignora `cancelled` |
+| `findWaitlistedByEventId(eventId)` | Novo | Fila ordenada por `createdAt`: o primeiro é o próximo a ser promovido, e a posição vem do índice |
+| `save(reservation)` | Novo | Persistir a mudança de status. Em memória é o mesmo objeto, mas com um banco real o contrato precisa existir |
+| `create(reservation)` | Sem mudança | — |
+
+**Casos de uso** (`domain/application/use-cases/reservations`)
+
+| Caso de uso | Situação |
+| --- | --- |
+| `CreateReservationUseCase` | Alterado: lotado vira `waitlisted` em vez de erro |
+| `CancelReservationUseCase` | Novo: cancela e promove a fila |
+| `LeaveWaitlistUseCase` | Novo |
+| `GetReservationStatusUseCase` | Novo |
+| `GetEventUseCase` / `ListEventsUseCase` | Alterados: contam só confirmadas e devolvem `waitlistCount` |
+
+A promoção fica dentro do `CancelReservationUseCase`, num método privado, porque
+cancelar uma reserva confirmada é o único momento em que uma vaga é liberada.
+Um serviço de domínio separado só valeria a pena se outra operação também
+liberasse vaga (por exemplo, aumentar a capacidade).
+
 ## 3. Endpoints
 
 <!-- Método, rota, corpo e resposta de cada endpoint novo ou alterado. -->
 
-| Método | Rota | Corpo | Resposta |
+Todas as respostas continuam no envelope `{ success, data, error }`. Os erros
+de cada endpoint estão na seção 4.
+
+| Método | Rota | Corpo | Resposta (`data`) |
 | --- | --- | --- | --- |
-|  |  |  |  |
+| GET | `/events?search=` *(alterado)* | — | 200, lista de eventos com `waitlistCount`. `reservedCount` e `availableSeats` passam a contar só confirmadas |
+| GET | `/events/:id` *(alterado)* | — | 200, o evento com os mesmos campos acima |
+| POST | `/events/:id/reservations` *(alterado)* | `{ memberName, memberEmail }` | 201, reserva com `status` (`confirmed` ou `waitlisted`) e `position` (`null` se confirmada) |
+| POST | `/events/:id/reservations/cancel` *(novo)* | `{ memberEmail }` | 200, a reserva com `status: 'cancelled'` |
+| POST | `/events/:id/reservations/leave-waitlist` *(novo)* | `{ memberEmail }` | 200, o registro com `status: 'cancelled'` |
+| GET | `/events/:id/reservations/status?email=` *(novo)* | — | 200, `{ status, position }`, com `status` `confirmed`, `waitlisted` ou `none` |
+
+**Exemplos**
+
+```jsonc
+// POST /events/:id/reservations com vaga
+{ "id": "…", "eventId": "…", "memberName": "Ana", "memberEmail": "ana@exemplo.com",
+  "createdAt": "…", "status": "confirmed", "position": null }
+
+// POST /events/:id/reservations com o evento lotado
+{ "id": "…", "eventId": "…", "memberName": "Ana", "memberEmail": "ana@exemplo.com",
+  "createdAt": "…", "status": "waitlisted", "position": 3 }
+
+// GET /events/:id/reservations/status?email=bia@exemplo.com
+{ "status": "none", "position": null }
+```
+
+**Decisões**
+
+- **Cancelar e sair da fila são `POST` em sub-rotas, não `DELETE`.** Cancelar
+  é uma mudança de estado (o registro continua, como `cancelled`), não uma
+  exclusão. E `DELETE` com corpo não é tratado de forma confiável por todos os
+  clientes e proxies.
+- **Dois endpoints em vez de um "cancelar" genérico.** Cada ação diz o que a
+  pessoa quer fazer. Se ela chamar a ação errada para a situação dela, recebe um
+  erro explicando onde está, em vez de uma ação que não pediu.
+- **Reservar devolve 201 nos dois casos.** Tanto a reserva confirmada quanto o
+  lugar na fila são um registro criado. Quem diz o resultado é o `status`, não o
+  código HTTP.
+- **Cancelar não revela quem foi promovido.** Seria expor o dado de outro
+  membro.
+- **Consulta com e-mail na URL.** Sem login, o e-mail não é um segredo. Fica
+  registrado como limitação: o certo seria autenticação.
+- Os `POST` novos usam `@HttpCode(200)`, porque não criam um recurso (o padrão
+  do Nest para `POST` é 201).
 
 ## 4. Regras e casos de borda
 
