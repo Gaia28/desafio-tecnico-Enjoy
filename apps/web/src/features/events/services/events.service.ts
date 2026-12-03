@@ -4,7 +4,9 @@ import type {
   CreateReservationData,
   EventFilters,
   EventItem,
+  MemberEmailData,
   Reservation,
+  ReservationSituation,
 } from "../types/event.types";
 
 export async function listEvents(filters: EventFilters = {}): Promise<EventItem[]> {
@@ -23,4 +25,27 @@ export async function createReservation(
   data: CreateReservationData,
 ): Promise<Reservation> {
   return api.post<Reservation>(EVENTS.RESERVE(eventId), data);
+}
+
+export async function cancelReservation(
+  eventId: string,
+  data: MemberEmailData,
+): Promise<Reservation> {
+  return api.post<Reservation>(EVENTS.CANCEL(eventId), data);
+}
+
+export async function leaveWaitlist(
+  eventId: string,
+  data: MemberEmailData,
+): Promise<Reservation> {
+  return api.post<Reservation>(EVENTS.LEAVE_WAITLIST(eventId), data);
+}
+
+export async function getReservationStatus(
+  eventId: string,
+  email: string,
+): Promise<ReservationSituation> {
+  return api.get<ReservationSituation>(EVENTS.RESERVATION_STATUS(eventId), {
+    params: { email },
+  });
 }

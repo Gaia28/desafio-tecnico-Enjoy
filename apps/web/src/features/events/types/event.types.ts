@@ -9,7 +9,10 @@ export interface EventItem {
   capacity: number;
   reservedCount: number;
   availableSeats: number;
+  waitlistCount: number;
 }
+
+export type ReservationStatus = "confirmed" | "waitlisted" | "cancelled";
 
 export interface Reservation {
   id: string;
@@ -17,6 +20,17 @@ export interface Reservation {
   memberName: string;
   memberEmail: string;
   createdAt: string;
+  status: ReservationStatus;
+  position: number | null;
+}
+
+export interface ReservationSituation {
+  status: "confirmed" | "waitlisted" | "none";
+  position: number | null;
+}
+
+export interface MemberEmailData {
+  memberEmail: string;
 }
 
 export interface CreateReservationData {
