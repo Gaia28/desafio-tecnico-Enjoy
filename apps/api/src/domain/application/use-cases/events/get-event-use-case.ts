@@ -33,9 +33,11 @@ export class GetEventUseCase {
       )
     }
 
-    const reservedCount = await this.reservationsRepository.countByEventId(
-      request.eventId,
-    )
+    const reservedCount =
+      await this.reservationsRepository.countByEventIdAndStatus(
+        request.eventId,
+        'confirmed',
+      )
 
     return right({ event, reservedCount })
   }

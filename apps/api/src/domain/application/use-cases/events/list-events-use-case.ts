@@ -29,9 +29,11 @@ export class ListEventsUseCase {
     const withCounts = await Promise.all(
       events.map(async (event) => ({
         event,
-        reservedCount: await this.reservationsRepository.countByEventId(
-          event.id.toString(),
-        ),
+        reservedCount:
+          await this.reservationsRepository.countByEventIdAndStatus(
+            event.id.toString(),
+            'confirmed',
+          ),
       })),
     )
 

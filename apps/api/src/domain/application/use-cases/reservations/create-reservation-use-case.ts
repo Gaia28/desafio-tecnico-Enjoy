@@ -39,10 +39,11 @@ export class CreateReservationUseCase {
 
     const memberEmail = request.memberEmail.trim().toLowerCase()
 
-    const existing = await this.reservationsRepository.findByEventIdAndEmail(
-      request.eventId,
-      memberEmail,
-    )
+    const existing =
+      await this.reservationsRepository.findActiveByEventIdAndEmail(
+        request.eventId,
+        memberEmail,
+      )
 
     if (existing) {
       return left(
@@ -58,9 +59,11 @@ export class CreateReservationUseCase {
       )
     }
 
-    const reservedCount = await this.reservationsRepository.countByEventId(
-      request.eventId,
-    )
+    const reservedCount =
+      await this.reservationsRepository.countByEventIdAndStatus(
+        request.eventId,
+        'confirmed',
+      )
 
     if (reservedCount >= event.capacity) {
       return left(
