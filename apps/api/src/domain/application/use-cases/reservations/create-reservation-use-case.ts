@@ -4,6 +4,7 @@ import { UseCaseError } from '@/core/errors/use-case-error'
 import { Reservation } from '@/domain/enterprise/entities/reservation'
 import { EventsRepository } from '@/domain/application/repositories/events-repository'
 import { ReservationsRepository } from '@/domain/application/repositories/reservations-repository'
+import { getWaitlistPosition } from './get-waitlist-position'
 
 interface CreateReservationRequest {
   eventId: string
@@ -85,17 +86,10 @@ export class CreateReservationUseCase {
 
     return right({
       reservation,
-      position: await this.getWaitlistPosition(reservation),
+      position: await getWaitlistPosition(
+        this.reservationsRepository,
+        reservation,
+      ),
     })
-  }
-
-  // Posição = índice na fila ordenada por chegada + 1. Calculada sempre da
-  // fila atual, nunca guardada.
-  private async getWaitlistPosition(reservation: Reservation) {
-    const waitlist = await this.reservationsRepository.findWaitlistedByEventId(
-      reservation.eventId,
-    )
-
-    return waitlist.findIndex((item) => item.equals(reservation)) + 1
   }
 }
